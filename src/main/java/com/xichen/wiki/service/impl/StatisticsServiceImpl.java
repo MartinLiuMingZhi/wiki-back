@@ -102,39 +102,37 @@ public class StatisticsServiceImpl implements StatisticsService {
     }
 
     public Map<String, Object> getEbookStatistics(Long userId) {
-        Map<String, Object> statistics = new HashMap<>();
-        
-        LambdaQueryWrapper<Ebook> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Ebook::getUserId, userId);
-        
-        // 总电子书数
-        long totalCount = ebookMapper.selectCount(wrapper);
-        
-        // 收藏电子书数
-        wrapper.eq(Ebook::getIsFavorite, true);
-        long favoriteCount = ebookMapper.selectCount(wrapper);
-        
-        // 重置条件
-        wrapper.clear();
-        wrapper.eq(Ebook::getUserId, userId);
-        
-        // 总文件大小
-        List<Ebook> ebooks = ebookMapper.selectList(wrapper);
-        long totalFileSize = ebooks.stream().mapToLong(Ebook::getFileSize).sum();
-        
-        // 总页数
-        int totalPages = ebooks.stream().mapToInt(Ebook::getPageCount).sum();
-        
-        // 本月新增电子书数
+        // 使用SQL聚合函数优化，减少数据库查询次数和内存占用
         LocalDateTime startOfMonth = LocalDateTime.now().withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0);
-        wrapper.ge(Ebook::getCreatedAt, startOfMonth);
-        long monthlyNewCount = ebookMapper.selectCount(wrapper);
+        Map<String, Object> statistics = ebookMapper.selectEbookStatistics(userId, startOfMonth);
         
-        statistics.put("totalCount", totalCount);
-        statistics.put("favoriteCount", favoriteCount);
-        statistics.put("totalFileSize", totalFileSize);
-        statistics.put("totalPages", totalPages);
-        statistics.put("monthlyNewCount", monthlyNewCount);
+        // 转换数据类型（MyBatis返回的数值可能是BigDecimal）
+        if (statistics != null) {
+            // 确保所有字段都存在
+            statistics.putIfAbsent("totalCount", 0L);
+            statistics.putIfAbsent("favoriteCount", 0L);
+            statistics.putIfAbsent("totalFileSize", 0L);
+            statistics.putIfAbsent("totalPages", 0L);
+            statistics.putIfAbsent("monthlyNewCount", 0L);
+            
+            // 转换BigDecimal为Long/Integer（如果需要）
+            Object totalFileSize = statistics.get("totalFileSize");
+            if (totalFileSize instanceof Number) {
+                statistics.put("totalFileSize", ((Number) totalFileSize).longValue());
+            }
+            Object totalPages = statistics.get("totalPages");
+            if (totalPages instanceof Number) {
+                statistics.put("totalPages", ((Number) totalPages).intValue());
+            }
+        } else {
+            // 如果查询返回null，返回默认值
+            statistics = new HashMap<>();
+            statistics.put("totalCount", 0L);
+            statistics.put("favoriteCount", 0L);
+            statistics.put("totalFileSize", 0L);
+            statistics.put("totalPages", 0L);
+            statistics.put("monthlyNewCount", 0L);
+        }
         
         return statistics;
     }
@@ -179,23 +177,40 @@ public class StatisticsServiceImpl implements StatisticsService {
     public Map<String, Object> getCategoryStatistics(Long userId) {
         Map<String, Object> statistics = new HashMap<>();
         
-        // 文档分类统计
-        LambdaQueryWrapper<Category> docCategoryWrapper = new LambdaQueryWrapper<>();
-        docCategoryWrapper.eq(Category::getUserId, userId)
-                .eq(Category::getType, "document");
-        long documentCategoryCount = categoryMapper.selectCount(docCategoryWrapper);
+        // 使用SQL聚合查询优化：分别获取文档分类和电子书分类统计
+        Map<String, Object> docStats = categoryMapper.selectCategoryStatistics(userId, "document");
+        Map<String, Object> ebookStats = categoryMapper.selectCategoryStatistics(userId, "ebook");
         
-        // 电子书分类统计
-        LambdaQueryWrapper<Category> ebookCategoryWrapper = new LambdaQueryWrapper<>();
-        ebookCategoryWrapper.eq(Category::getUserId, userId)
-                .eq(Category::getType, "ebook");
-        long ebookCategoryCount = categoryMapper.selectCount(ebookCategoryWrapper);
+        // 提取统计值并转换类型
+        long documentCategoryCount = extractLongValue(docStats, "totalCategories");
+        long ebookCategoryCount = extractLongValue(ebookStats, "totalCategories");
         
         statistics.put("documentCategoryCount", documentCategoryCount);
         statistics.put("ebookCategoryCount", ebookCategoryCount);
         statistics.put("totalCategoryCount", documentCategoryCount + ebookCategoryCount);
         
         return statistics;
+    }
+    
+    /**
+     * 从Map中提取Long值（处理BigDecimal等类型转换）
+     */
+    private long extractLongValue(Map<String, Object> map, String key) {
+        if (map == null) {
+            return 0L;
+        }
+        Object value = map.get(key);
+        if (value == null) {
+            return 0L;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        try {
+            return Long.parseLong(value.toString());
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
     }
 
     public Map<String, Object> getStorageStatistics(Long userId) {

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.xichen.wiki.entity.DocumentTag;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 
@@ -27,4 +28,5 @@ public interface DocumentTagMapper extends BaseMapper<DocumentTag> {
      * 批量插入文档标签关联
      */
     int batchInsert(@Param("documentTags") List<DocumentTag> documentTags);
+    
 }

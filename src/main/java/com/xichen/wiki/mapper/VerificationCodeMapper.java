@@ -20,7 +20,8 @@ public interface VerificationCodeMapper extends BaseMapper<VerificationCode> {
     
     /**
      * 清理过期的验证码
+     * 注意：@Select注解不能用于DELETE操作，需要使用@Delete或@Update
      */
-    @Select("DELETE FROM verification_codes WHERE expire_time < NOW()")
+    @org.apache.ibatis.annotations.Delete("DELETE FROM verification_codes WHERE expire_time < NOW()")
     void cleanExpiredCodes();
 }

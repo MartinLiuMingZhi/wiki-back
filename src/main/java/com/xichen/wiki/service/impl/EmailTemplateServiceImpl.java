@@ -35,24 +35,45 @@ public class EmailTemplateServiceImpl implements IEmailTemplateService {
      */
     public String generateVerificationCodeHtml(String code, String type, String email, int expireMinutes) {
         try {
+            // 验证参数
+            if (code == null || code.trim().isEmpty()) {
+                log.error("验证码为空，无法生成HTML邮件，邮箱: {}, 类型: {}", email, type);
+                throw new IllegalArgumentException("验证码不能为空");
+            }
+            
+            log.debug("开始生成验证码HTML邮件，邮箱: {}, 验证码: {}, 类型: {}", email, code, type);
+            
             // 读取HTML模板
             ClassPathResource resource = new ClassPathResource(TEMPLATE_PATH);
             String template = StreamUtils.copyToString(resource.getInputStream(), StandardCharsets.UTF_8);
             
-            // 替换模板变量
-            String html = template
-                .replace("{code}", code)
-                .replace("{type}", getTypeDisplayName(type))
-                .replace("{email}", email)
-                .replace("{expireMinutes}", String.valueOf(expireMinutes))
-                .replace("{sendTime}", LocalDateTime.now().format(TIME_FORMATTER));
+            // 获取类型显示名称
+            String typeDisplayName = getTypeDisplayName(type);
+            String expireMinutesStr = String.valueOf(expireMinutes);
+            String sendTime = LocalDateTime.now().format(TIME_FORMATTER);
             
-            log.debug("生成验证码HTML邮件成功，邮箱: {}, 类型: {}", email, type);
+            // 替换模板变量（确保所有变量都被替换）
+            String html = template
+                .replace("{code}", code != null ? code : "")
+                .replace("{type}", typeDisplayName != null ? typeDisplayName : "身份验证")
+                .replace("{email}", email != null ? email : "")
+                .replace("{expireMinutes}", expireMinutesStr)
+                .replace("{sendTime}", sendTime);
+            
+            // 验证替换是否成功
+            if (html.contains("{code}")) {
+                log.error("警告：验证码替换失败，HTML中仍包含{code}占位符，邮箱: {}", email);
+            }
+            
+            log.info("生成验证码HTML邮件成功，邮箱: {}, 验证码: {}, 类型: {}", email, code, type);
+            log.debug("生成的HTML内容长度: {} 字符", html.length());
+            
             return html;
             
         } catch (IOException e) {
             log.error("读取邮件模板失败: {}", e.getMessage(), e);
             // 返回简单的HTML作为备用
+            log.info("使用备用HTML模板，邮箱: {}, 验证码: {}", email, code);
             return generateSimpleHtml(code, type, email, expireMinutes);
         }
     }
@@ -61,19 +82,28 @@ public class EmailTemplateServiceImpl implements IEmailTemplateService {
      * 生成简单的HTML邮件内容（备用方案）
      */
     private String generateSimpleHtml(String code, String type, String email, int expireMinutes) {
+        // 确保验证码不为空
+        if (code == null || code.trim().isEmpty()) {
+            log.error("验证码为空，无法生成备用HTML，邮箱: {}", email);
+            code = "验证码生成失败，请重新获取";
+        }
+        
         StringBuilder html = new StringBuilder();
         html.append("<!DOCTYPE html>\n");
-        html.append("<html>\n");
+        html.append("<html lang=\"zh-CN\">\n");
         html.append("<head>\n");
         html.append("    <meta charset=\"UTF-8\">\n");
+        html.append("    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n");
         html.append("    <title>验证码邮件</title>\n");
         html.append("    <style>\n");
-        html.append("        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }\n");
+        html.append("        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; }\n");
         html.append("        .container { max-width: 600px; margin: 0 auto; padding: 20px; }\n");
-        html.append("        .header { background: #667eea; color: white; padding: 20px; text-align: center; }\n");
-        html.append("        .content { padding: 20px; background: #f9f9f9; }\n");
-        html.append("        .code { font-size: 24px; font-weight: bold; color: #667eea; text-align: center; margin: 20px 0; }\n");
+        html.append("        .header { background: #667eea; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }\n");
+        html.append("        .content { padding: 20px; background: #f9f9f9; border-radius: 0 0 8px 8px; }\n");
+        html.append("        .code { font-size: 32px; font-weight: bold; color: #667eea; text-align: center; margin: 20px 0; padding: 15px; background: white; border: 2px solid #667eea; border-radius: 8px; letter-spacing: 4px; font-family: 'Courier New', monospace; }\n");
         html.append("        .footer { text-align: center; color: #666; font-size: 12px; margin-top: 20px; }\n");
+        html.append("        ul { list-style: none; padding: 0; }\n");
+        html.append("        li { margin: 8px 0; padding-left: 20px; }\n");
         html.append("    </style>\n");
         html.append("</head>\n");
         html.append("<body>\n");
@@ -90,10 +120,10 @@ public class EmailTemplateServiceImpl implements IEmailTemplateService {
         html.append("            <ul>\n");
         html.append("                <li>验证码有效期：").append(expireMinutes).append("分钟</li>\n");
         html.append("                <li>验证码类型：").append(getTypeDisplayName(type)).append("</li>\n");
-        html.append("                <li>接收邮箱：").append(email).append("</li>\n");
+        html.append("                <li>接收邮箱：").append(email != null ? email : "").append("</li>\n");
         html.append("                <li>发送时间：").append(LocalDateTime.now().format(TIME_FORMATTER)).append("</li>\n");
         html.append("            </ul>\n");
-        html.append("            <p style=\"color: #e74c3c; font-weight: bold;\">⚠️ 请勿将验证码告知他人，如非本人操作，请忽略此邮件。</p>\n");
+        html.append("            <p style=\"color: #e74c3c; font-weight: bold; margin-top: 20px;\">⚠️ 请勿将验证码告知他人，如非本人操作，请忽略此邮件。</p>\n");
         html.append("        </div>\n");
         html.append("        <div class=\"footer\">\n");
         html.append("            <p>Wiki知识管理系统 - 让知识管理更简单、更高效</p>\n");
@@ -102,6 +132,7 @@ public class EmailTemplateServiceImpl implements IEmailTemplateService {
         html.append("</body>\n");
         html.append("</html>\n");
         
+        log.debug("生成备用HTML邮件成功，邮箱: {}, 验证码: {}", email, code);
         return html.toString();
     }
     

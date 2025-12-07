@@ -10,6 +10,8 @@ import com.xichen.wiki.mapper.UserMapper;
 import com.xichen.wiki.mapper.UserActivityMapper;
 import com.xichen.wiki.service.UserService;
 import com.xichen.wiki.util.JwtUtil;
+import com.xichen.wiki.util.PasswordValidator;
+import com.xichen.wiki.util.UsernameValidator;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -37,6 +39,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Override
     public User register(String username, String email, String password) {
+        // 验证用户名格式和长度
+        String validationError = UsernameValidator.validate(username);
+        if (validationError != null) {
+            throw new BusinessException(validationError);
+        }
+        
         // 检查用户名是否已存在
         if (findByUsername(username) != null) {
             throw new BusinessException("用户名已存在");
@@ -45,6 +53,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         // 检查邮箱是否已存在
         if (findByEmail(email) != null) {
             throw new BusinessException("邮箱已被注册");
+        }
+        
+        // 验证密码格式
+        String passwordValidation = PasswordValidator.validate(password);
+        if (passwordValidation != null) {
+            throw new BusinessException(passwordValidation);
         }
         
         // 创建新用户
@@ -61,6 +75,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Override
     public Map<String, Object> login(String username, String password) {
+        // 验证用户名格式和长度（登录时）
+        String validationError = UsernameValidator.validateForLogin(username);
+        if (validationError != null) {
+            throw new BusinessException(validationError);
+        }
+        
         User user = findByUsername(username);
         if (user == null) {
             throw new BusinessException("用户名或密码错误");
@@ -109,6 +129,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         
         if (!passwordEncoder.matches(oldPassword, user.getPasswordHash())) {
             throw new BusinessException("原密码错误");
+        }
+        
+        // 验证新密码格式
+        String passwordValidation = PasswordValidator.validate(newPassword);
+        if (passwordValidation != null) {
+            throw new BusinessException(passwordValidation);
         }
         
         user.setPasswordHash(passwordEncoder.encode(newPassword));
@@ -166,6 +192,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             throw new BusinessException("邮箱不存在");
         }
         
+        // 验证新密码格式
+        String passwordValidation = PasswordValidator.validate(newPassword);
+        if (passwordValidation != null) {
+            throw new BusinessException(passwordValidation);
+        }
+        
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         updateById(user);
         log.info("用户密码重置成功：{}", user.getUsername());
@@ -189,6 +221,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         
         // 检查用户名是否被其他用户使用
         if (username != null && !username.equals(user.getUsername())) {
+            // 验证用户名格式和长度
+            String validationError = UsernameValidator.validate(username);
+            if (validationError != null) {
+                throw new BusinessException(validationError);
+            }
+            
             User existingUser = findByUsername(username);
             if (existingUser != null && !existingUser.getId().equals(userId)) {
                 throw new BusinessException("用户名已被使用");
@@ -267,6 +305,20 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         
         // 更新用户信息
         if (username != null && !username.trim().isEmpty()) {
+            // 验证用户名格式和长度
+            String validationError = UsernameValidator.validate(username);
+            if (validationError != null) {
+                throw new BusinessException(validationError);
+            }
+            
+            // 检查用户名是否被其他用户使用
+            if (!username.equals(user.getUsername())) {
+                User existingUser = findByUsername(username);
+                if (existingUser != null && !existingUser.getId().equals(userId)) {
+                    throw new BusinessException("用户名已被使用");
+                }
+            }
+            
             user.setUsername(username);
         }
         if (email != null && !email.trim().isEmpty()) {

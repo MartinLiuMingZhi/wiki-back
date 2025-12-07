@@ -32,6 +32,9 @@ public class EmailServiceImpl implements IEmailService {
     @Value("${spring.mail.username}")
     private String fromEmail;
     
+    @Value("${spring.mail.from-name:Wiki知识管理系统}")
+    private String fromName;
+    
     /**
      * 发送验证码邮件（HTML格式）
      * @param toEmail 收件人邮箱
@@ -43,7 +46,8 @@ public class EmailServiceImpl implements IEmailService {
             MimeMessage mimeMessage = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(mimeMessage, true, "UTF-8");
             
-            helper.setFrom(fromEmail);
+            // 设置发件人（带显示名称）
+            helper.setFrom(getFromAddress());
             helper.setTo(toEmail);
             helper.setSubject("🔐 Wiki知识管理系统 - " + getTypeDisplayName(type) + "验证码");
             
@@ -70,7 +74,7 @@ public class EmailServiceImpl implements IEmailService {
     private void sendSimpleVerificationCode(String toEmail, String verificationCode, String type) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(fromEmail);
+            message.setFrom(getFromAddress());
             message.setTo(toEmail);
             message.setSubject("Wiki知识管理系统 - " + getTypeDisplayName(type) + "验证码");
             
@@ -101,7 +105,7 @@ public class EmailServiceImpl implements IEmailService {
      */
     public void sendPasswordResetEmail(String toEmail, String resetToken) {
         SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(fromEmail);
+        message.setFrom(getFromAddress());
         message.setTo(toEmail);
         message.setSubject("Wiki知识管理系统 - 密码重置");
         
@@ -133,5 +137,18 @@ public class EmailServiceImpl implements IEmailService {
             case "reset_password" -> "重置密码";
             default -> "身份验证";
         };
+    }
+    
+    /**
+     * 获取带显示名称的发件人地址
+     * 格式：显示名称 <邮箱地址>
+     * 
+     * @return 格式化的发件人地址
+     */
+    private String getFromAddress() {
+        if (fromName != null && !fromName.trim().isEmpty()) {
+            return String.format("%s <%s>", fromName, fromEmail);
+        }
+        return fromEmail;
     }
 }

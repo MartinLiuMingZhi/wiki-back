@@ -221,11 +221,29 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
     public boolean deleteTags(List<Long> tagIds, Long userId) {
-        for (Long tagId : tagIds) {
-            deleteTag(tagId, userId);
+        if (tagIds == null || tagIds.isEmpty()) {
+            return false;
         }
-        log.info("批量删除标签成功：用户ID={}, 标签IDs={}", userId, tagIds);
+        
+        // 优化：批量验证权限，避免N+1查询
+        LambdaQueryWrapper<Tag> checkWrapper = new LambdaQueryWrapper<>();
+        checkWrapper.in(Tag::getId, tagIds)
+                    .eq(Tag::getUserId, userId);
+        long validCount = count(checkWrapper);
+        
+        if (validCount != tagIds.size()) {
+            throw new BusinessException("部分标签不存在或无权限删除");
+        }
+        
+        // 批量删除标签（逻辑删除）
+        LambdaQueryWrapper<Tag> deleteWrapper = new LambdaQueryWrapper<>();
+        deleteWrapper.in(Tag::getId, tagIds)
+                     .eq(Tag::getUserId, userId);
+        remove(deleteWrapper);
+        
+        log.info("批量删除标签成功：用户ID={}, 标签数量={}", userId, tagIds.size());
         return true;
     }
 

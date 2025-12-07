@@ -226,11 +226,16 @@ public class SearchServiceImpl implements SearchService {
             wrapper.eq(Document::getCategoryId, categoryId);
         }
         
-        // 标签筛选（需要关联查询）
+        // 标签筛选（使用JOIN查询优化）
         if (tagIds != null && tagIds.length > 0) {
-            // 这里需要根据document_tags表进行关联查询
-            // 暂时简化处理，实际应该使用JOIN查询
-            wrapper.in(Document::getId, getDocumentIdsByTags(tagIds));
+            // 使用优化的JOIN查询获取包含所有指定标签的文档ID
+            List<Long> documentIds = getDocumentIdsByTags(userId, tagIds);
+            if (documentIds.isEmpty()) {
+                // 如果没有匹配的文档，返回空结果
+                wrapper.eq(Document::getId, -1); // 使用不存在的ID确保返回空结果
+            } else {
+                wrapper.in(Document::getId, documentIds);
+            }
         }
         
         // 排序
@@ -350,22 +355,60 @@ public class SearchServiceImpl implements SearchService {
     }
     
     /**
-     * 根据标签获取文档ID列表
+     * 根据标签获取文档ID列表（优化：使用MyBatis Plus方式，避免动态SQL）
+     * 
+     * 优化说明：
+     * 1. 使用MyBatis Plus的LambdaQueryWrapper，代码更清晰
+     * 2. 先查询包含指定标签的文档标签关联记录
+     * 3. 在内存中统计每个文档匹配的标签数，筛选出包含所有标签的文档
+     * 4. 最后验证文档属于当前用户
+     * 
+     * 注意：虽然需要查询和内存处理，但避免了复杂的动态SQL，代码更易维护
+     * 
+     * @param userId 用户ID
+     * @param tagIds 标签ID数组
+     * @return 文档ID列表（包含所有指定标签的文档）
      */
-    private List<Long> getDocumentIdsByTags(Long[] tagIds) {
+    private List<Long> getDocumentIdsByTags(Long userId, Long[] tagIds) {
         if (tagIds == null || tagIds.length == 0) {
             return new ArrayList<>();
         }
         
-        // 查询document_tags表获取关联的文档ID
+        // 1. 查询包含指定标签的文档标签关联记录
         LambdaQueryWrapper<DocumentTag> wrapper = new LambdaQueryWrapper<>();
         wrapper.in(DocumentTag::getTagId, Arrays.asList(tagIds));
-        wrapper.select(DocumentTag::getDocumentId);
-        
         List<DocumentTag> documentTags = documentTagMapper.selectList(wrapper);
-        return documentTags.stream()
-                .map(DocumentTag::getDocumentId)
-                .distinct()
+        
+        if (documentTags.isEmpty()) {
+            return new ArrayList<>();
+        }
+        
+        // 2. 统计每个文档匹配的标签数
+        Map<Long, Long> documentTagCountMap = documentTags.stream()
+                .collect(Collectors.groupingBy(
+                        DocumentTag::getDocumentId,
+                        Collectors.counting()
+                ));
+        
+        // 3. 筛选出包含所有标签的文档ID
+        List<Long> candidateDocumentIds = documentTagCountMap.entrySet().stream()
+                .filter(entry -> entry.getValue() == tagIds.length)
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toList());
+        
+        if (candidateDocumentIds.isEmpty()) {
+            return new ArrayList<>();
+        }
+        
+        // 4. 验证文档属于当前用户且未删除
+        LambdaQueryWrapper<Document> docWrapper = new LambdaQueryWrapper<>();
+        docWrapper.in(Document::getId, candidateDocumentIds)
+                  .eq(Document::getUserId, userId)
+                  .eq(Document::getDeleted, 0);
+        List<Document> documents = documentService.list(docWrapper);
+        
+        return documents.stream()
+                .map(Document::getId)
                 .collect(Collectors.toList());
     }
     
